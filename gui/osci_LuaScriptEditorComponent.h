@@ -51,6 +51,9 @@ private:
     void buttonClicked(juce::Button* button) override;
     void updateTheme();
     void updateConsoleDocument();
+    void updateErrorButton();
+    void scrollToError();
+    int getErrorButtonWidth();
     void resizedLegacyGroupChrome();
     juce::Rectangle<int> getHeaderBounds() const;
     juce::Rectangle<int> getControlsBounds() const;
@@ -77,6 +80,7 @@ private:
     osci::SvgButton expandButton { "luaEditorExpand", expandSvg(), osci::Colours::textSubtle(), osci::Colours::text() };
     osci::SvgButton helpButton { "luaHelp", helpSvg(), osci::Colours::textSubtle(), osci::Colours::text() };
     osci::SvgButton resetButton { "luaReset", resetSvg(), osci::Colours::textSubtle(), osci::Colours::text() };
+    juce::TextButton errorButton { "luaGoToError" };
     juce::String lastConsoleText;
     bool consoleOpen = false;
 
