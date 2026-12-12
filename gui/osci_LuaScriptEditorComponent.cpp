@@ -162,6 +162,16 @@ LuaScriptEditorComponent::LuaScriptEditorComponent(LuaScriptEditorModel& modelTo
     consoleButton.setToggleState(consoleOpen, juce::dontSendNotification);
     pauseConsoleButton.setClickingTogglesState(true);
 
+    // The squiggle alone is easy to miss in a long script, and hard to see for
+    // colour-blind users: a labelled button names the line and scrolls to it.
+    errorButton.setTooltip("Scroll to the line with the error");
+    errorButton.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    errorButton.setColour(juce::TextButton::buttonColourId, osci::Colours::danger());
+    errorButton.setColour(juce::TextButton::textColourOffId, osci::Colours::textOnAccent());
+    errorButton.onClick = [this] { scrollToError(); };
+    addChildComponent(errorButton);
+    updateErrorButton();
+
     model.addChangeListener(this);
     updateTheme();
     updateConsoleDocument();
@@ -190,11 +200,13 @@ void LuaScriptEditorComponent::paint(juce::Graphics& g) {
         g.fillRoundedRectangle(header, corner);
 
         if (options.showTitle) {
+            // Inset both sides equally so the centred title clears the error button.
+            const auto legacyTitleInset = errorButton.isVisible() ? juce::jmax(38.0f, static_cast<float>(getErrorButtonWidth() + 34)) : 38.0f;
             g.setColour(findColour(juce::GroupComponent::textColourId).withMultipliedAlpha(alpha));
             g.setFont(juce::Font(juce::FontOptions(15.0f, juce::Font::plain)));
             osci::LookAndFeelHelpers::drawFittedText(g,
                                                      model.getDisplayName(),
-                                                     header.reduced(38.0f, 0.0f).withY(header.getY() + 7.0f).withHeight(15.0f),
+                                                     header.reduced(legacyTitleInset, 0.0f).withY(header.getY() + 7.0f).withHeight(15.0f),
                                                      juce::Justification::centred,
                                                      1);
         }
@@ -218,6 +230,9 @@ void LuaScriptEditorComponent::paint(juce::Graphics& g) {
         if (options.showTitle) {
             auto titleBounds = header.reduced(10.0f, 0.0f);
             titleBounds.removeFromRight(static_cast<float>(getControlsBounds().getWidth() + 4));
+            if (errorButton.isVisible()) {
+                titleBounds.removeFromRight(static_cast<float>(getErrorButtonWidth()));
+            }
             g.setColour(osci::Colours::text());
             g.setFont(juce::Font(juce::FontOptions(options.compact ? 12.0f : 13.5f, juce::Font::bold)));
             osci::LookAndFeelHelpers::drawFittedText(g, model.getDisplayName(), titleBounds, juce::Justification::centredLeft, 1);
@@ -264,6 +279,10 @@ void LuaScriptEditorComponent::resized() {
     }
     if (options.showConsole) {
         placeButton(consoleButton);
+    }
+    if (errorButton.isVisible()) {
+        auto errorBounds = header.removeFromRight(getErrorButtonWidth()).withSizeKeepingCentre(getErrorButtonWidth(), 18);
+        errorButton.setBounds(errorBounds.withTrimmedRight(4));
     }
 
     bounds.reduce(4, 4);
@@ -345,6 +364,7 @@ const juce::CodeEditorComponent& LuaScriptEditorComponent::getEditor() const {
 
 void LuaScriptEditorComponent::changeListenerCallback(juce::ChangeBroadcaster*) {
     updateConsoleDocument();
+    updateErrorButton();
 
     if (editor != nullptr) {
         editor->repaint();
@@ -449,6 +469,9 @@ void LuaScriptEditorComponent::resizedLegacyGroupChrome() {
     if (options.showHelpButton) {
         helpButton.setBounds(headerArea.removeFromRight(30).reduced(5));
     }
+    if (errorButton.isVisible()) {
+        errorButton.setBounds(headerArea.removeFromRight(getErrorButtonWidth()).reduced(2, 6));
+    }
 
     bounds.removeFromBottom(5);
     if (editor != nullptr) {
@@ -457,6 +480,29 @@ void LuaScriptEditorComponent::resizedLegacyGroupChrome() {
 
     consoleEditor.setVisible(false);
     emptyConsoleLabel.setVisible(false);
+}
+
+void LuaScriptEditorComponent::updateErrorButton() {
+    const auto diagnostic = model.getDiagnostic();
+    if (diagnostic.hasError()) {
+        errorButton.setButtonText(diagnostic.lineNumber > 0 ? "Line " + juce::String(diagnostic.lineNumber) + " error" : "Lua error");
+    }
+    errorButton.setVisible(diagnostic.hasError());
+}
+
+int LuaScriptEditorComponent::getErrorButtonWidth() {
+    return errorButton.getBestWidthForHeight(18) + 12;
+}
+
+void LuaScriptEditorComponent::scrollToError() {
+    const auto diagnostic = model.getDiagnostic();
+    if (editor == nullptr || !diagnostic.hasError()) {
+        return;
+    }
+    const auto lineIndex = juce::jlimit(0, juce::jmax(0, editor->getDocument().getNumLines() - 1), diagnostic.lineNumber - 1);
+    editor->scrollToLine(juce::jmax(0, lineIndex - editor->getNumLinesOnScreen() / 2));
+    editor->moveCaretTo(juce::CodeDocument::Position(editor->getDocument(), lineIndex, 0), false);
+    editor->grabKeyboardFocus();
 }
 
 juce::Rectangle<int> LuaScriptEditorComponent::getHeaderBounds() const {
